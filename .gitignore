@@ -1,0 +1,39 @@
+# Gradle
+.gradle/
+/build/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Kotlin / AGP incremental caches
+.kotlin/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+
+# Build outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+output-metadata.json
+
+# Signing keys — mai committare
+*.jks
+*.keystore
+key.properties
+
+# Log e crash dump
+*.log
+*.hprof
+
+# OS
+.DS_Store
+Thumbs.db

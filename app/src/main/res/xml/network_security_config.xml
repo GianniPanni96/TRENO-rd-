@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- ViaggiaTreno è raggiungibile solo in HTTP (l'HTTPS reindirizza a HTTP):
+         il cleartext è consentito esclusivamente per quel dominio. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">viaggiatreno.it</domain>
+    </domain-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
