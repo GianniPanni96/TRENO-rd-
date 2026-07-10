@@ -40,10 +40,15 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            // All'avvio: carica lo snapshot locale; se assente resta NotImported
-            // e la UI propone il download.
+            // All'avvio: carica lo snapshot locale. Se esisteva ma è stato scartato
+            // (versione parser obsoleta), ri-scarica automaticamente. Se non è mai
+            // esistito (primo avvio) resta NotImported e la UI propone il download.
             if (container.gtfsRepository.graphOrNull == null) {
-                container.gtfsRepository.loadLocal()
+                val hadSnapshot = container.gtfsRepository.snapshotExists()
+                val loaded = container.gtfsRepository.loadLocal()
+                if (!loaded && hadSnapshot) {
+                    container.gtfsRepository.import()
+                }
             }
         }
     }

@@ -13,6 +13,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -28,6 +29,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.trenord.AppContainer
+import com.example.trenord.data.gtfs.GtfsState
 import com.example.trenord.data.prefs.Settings
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +44,13 @@ class SettingsViewModel(
 
     val settings: StateFlow<Settings> = container.settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Settings())
+
+    val gtfs: StateFlow<GtfsState> = container.gtfsRepository.state
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GtfsState.NotImported)
+
+    fun reimportGtfs() {
+        viewModelScope.launch { container.gtfsRepository.import() }
+    }
 
     fun setNotifications(enabled: Boolean) {
         viewModelScope.launch {
@@ -67,6 +76,7 @@ class SettingsViewModel(
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val gtfs by viewModel.gtfs.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -132,7 +142,25 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     enabled = settings.notificationsEnabled)
             }
 
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(28.dp))
+            Text("Anagrafica linee", fontWeight = FontWeight.SemiBold)
+            Text(
+                when (val g = gtfs) {
+                    is GtfsState.Importing -> g.step
+                    is GtfsState.Ready -> "Orari e fermate caricati."
+                    is GtfsState.Error -> "Errore: ${g.message}"
+                    GtfsState.NotImported -> "Anagrafica non ancora scaricata."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = viewModel::reimportGtfs,
+                enabled = gtfs !is GtfsState.Importing,
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text("Aggiorna anagrafica (ri-scarica GTFS)") }
+
+            Spacer(Modifier.height(28.dp))
             Text(
                 "Fonti dati: GTFS Trenord (Open Data Lombardia, CC BY 4.0) e ViaggiaTreno (RFI/Trenitalia, non ufficiale). " +
                     "Le linee su rete FERROVIENORD (ramo Cadorna) possono avere copertura realtime parziale.",

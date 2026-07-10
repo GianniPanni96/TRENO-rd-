@@ -41,14 +41,24 @@ class GtfsRepository(
 
     val graphOrNull: RailGraph? get() = (_state.value as? GtfsState.Ready)?.graph
 
+    /** True se esiste un file snapshot su disco (a prescindere dalla sua versione). */
+    fun snapshotExists(): Boolean = File(filesDir, SNAPSHOT_FILE).exists()
+
     /** Carica lo snapshot locale se esiste. Da chiamare all'avvio (fuori dal main thread). */
     suspend fun loadLocal(): Boolean = withContext(Dispatchers.IO) {
         val file = File(filesDir, SNAPSHOT_FILE)
         if (!file.exists()) return@withContext false
         runCatching {
             val network = json.decodeFromString<RailNetwork>(file.readText())
+            // Snapshot prodotto da una versione precedente del parser: scartalo,
+            // così l'app ri-scarica l'anagrafica con la logica aggiornata.
+            if (network.schemaVersion < RailNetwork.CURRENT_SCHEMA) {
+                file.delete()
+                return@runCatching false
+            }
             _state.value = GtfsState.Ready(network, RailGraph(network))
-        }.isSuccess
+            true
+        }.getOrDefault(false)
     }
 
     fun isStale(): Boolean {

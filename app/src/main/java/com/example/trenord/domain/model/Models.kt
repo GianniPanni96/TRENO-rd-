@@ -44,9 +44,19 @@ data class RailNetwork(
     /** numeroTreno → lineId (da trip_short_name, es. "RE_2 - 2273"). */
     val trainToLine: Map<Int, String>,
     val importedAtMs: Long = 0L,
+    /**
+     * Versione del formato/logica di parsing. Snapshot con versione inferiore a
+     * [CURRENT_SCHEMA] vengono scartati e ri-scaricati (default 0 = pre-versione).
+     */
+    val schemaVersion: Int = 0,
 ) {
     fun line(id: String): Line? = lines[id]
     fun stationName(id: String): String = stations[id]?.name ?: id
+
+    companion object {
+        /** Incrementare quando cambia la logica di parsing (es. ricostruzione sequenza linee). */
+        const val CURRENT_SCHEMA = 2
+    }
 }
 
 /** Riga di tabellone normalizzata: un treno osservato a una stazione. */

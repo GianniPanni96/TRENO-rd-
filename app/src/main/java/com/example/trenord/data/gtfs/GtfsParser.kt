@@ -60,7 +60,7 @@ object GtfsParser {
         val routeIds = railRoutes.map { col(routesHeader, it, "route_id") }.toSet()
 
         val lineEdges = HashMap<String, MutableSet<Edge>>()
-        val bestSequence = HashMap<String, List<String>>()
+        val routeTripSeqs = HashMap<String, MutableList<List<String>>>()
         val trainToLine = HashMap<Int, String>()
         val trainNumberRegex = Regex("(\\d+)\\s*$")
 
@@ -78,8 +78,14 @@ object GtfsParser {
             if (seq.size < 2) continue
             val edges = lineEdges.getOrPut(routeId) { HashSet() }
             for (i in 0 until seq.size - 1) edges += Edge.of(seq[i], seq[i + 1])
-            if (seq.size > (bestSequence[routeId]?.size ?: 0)) bestSequence[routeId] = seq
+            routeTripSeqs.getOrPut(routeId) { mutableListOf() }.add(seq)
         }
+
+        // La sequenza rappresentativa della linea NON è il trip più lungo: su molte
+        // linee nessun singolo trip la percorre tutta (corse limitate, capolinea
+        // intermedi, espressi che saltano fermate). Va ricostruita fondendo tutti
+        // i trip in un ordine di consenso (vedi buildLineSequence).
+        val bestSequence = routeTripSeqs.mapValues { buildLineSequence(it.value) }
 
         val lines = railRoutes.associate { r ->
             val id = col(routesHeader, r, "route_id")
@@ -112,7 +118,76 @@ object GtfsParser {
             lineEdges = lineEdges.mapValues { it.value.toSet() },
             trainToLine = trainToLine,
             importedAtMs = nowMs,
+            schemaVersion = RailNetwork.CURRENT_SCHEMA,
         )
+    }
+
+    /**
+     * Ricostruisce l'ordine completo delle stazioni di una linea a partire da
+     * tutti i suoi trip (spesso parziali). Metodo a consenso:
+     *  - parte dal trip più lungo come sistema di riferimento delle posizioni;
+     *  - per ogni altro trip che condivide ≥2 stazioni con le posizioni note, lo
+     *    orienta nella stessa direzione e proietta (fit lineare indice→posizione)
+     *    le sue stazioni, mediando con eventuali posizioni già assegnate;
+     *  - itera più volte così i segmenti lato Milano entrano nel riferimento e i
+     *    trip che li toccano si agganciano nei giri successivi;
+     *  - infine ordina le stazioni per posizione.
+     * Gli espressi che saltano fermate (archi "scorciatoia") restano coerenti con
+     * l'ordine e non introducono stazioni sbagliate.
+     */
+    internal fun buildLineSequence(trips: List<List<String>>): List<String> {
+        val clean = trips.filter { it.size >= 2 }
+        if (clean.isEmpty()) return trips.flatten().distinct()
+        if (clean.size == 1) return clean[0]
+
+        val pos = HashMap<String, Double>()
+        clean.maxByOrNull { it.size }!!.forEachIndexed { i, s -> pos[s] = i.toDouble() }
+
+        val ordered = clean.sortedByDescending { it.size }
+        repeat(8) {
+            for (trip in ordered) {
+                val sharedIdx = trip.mapIndexedNotNull { idx, s -> pos[s]?.let { idx to it } }
+                if (sharedIdx.size < 2) continue
+                // Se le posizioni note lungo il trip sono decrescenti, il trip va
+                // nel verso opposto al riferimento: invertilo.
+                val spanTooFlat = kotlin.math.abs(sharedIdx.first().second - sharedIdx.last().second) < 1e-6
+                if (spanTooFlat) continue
+                val descending = sharedIdx.first().second > sharedIdx.last().second
+                val t = if (descending) trip.asReversed() else trip
+                val sh = t.mapIndexedNotNull { idx, s -> pos[s]?.let { idx.toDouble() to it } }
+                val fit = linearFit(sh) ?: continue
+                t.forEachIndexed { idx, s ->
+                    val projected = fit.first * idx + fit.second
+                    pos[s] = pos[s]?.let { (it + projected) / 2.0 } ?: projected
+                }
+            }
+        }
+
+        // Ultima risorsa: stazioni di trip mai orientati (1 sola in comune),
+        // agganciate vicino alla loro ancora nota mantenendo l'ordine interno.
+        for (trip in ordered) {
+            if (trip.all { it in pos } || trip.none { it in pos }) continue
+            val anchorIdx = trip.indexOfFirst { it in pos }
+            val base = pos[trip[anchorIdx]]!!
+            trip.forEachIndexed { idx, s -> if (s !in pos) pos[s] = base + (idx - anchorIdx) * 0.01 }
+        }
+
+        return pos.entries.sortedBy { it.value }.map { it.key }
+    }
+
+    /** Minimi quadrati: ritorna (pendenza, intercetta) di pos ≈ a·indice + b, o null. */
+    private fun linearFit(points: List<Pair<Double, Double>>): Pair<Double, Double>? {
+        val n = points.size
+        if (n < 2) return null
+        val sx = points.sumOf { it.first }
+        val sy = points.sumOf { it.second }
+        val sxx = points.sumOf { it.first * it.first }
+        val sxy = points.sumOf { it.first * it.second }
+        val denom = n * sxx - sx * sx
+        if (kotlin.math.abs(denom) < 1e-9) return null
+        val a = (n * sxy - sx * sy) / denom
+        val b = (sy - a * sx) / n
+        return a to b
     }
 
     /** Legge un intero file CSV (piccolo) in memoria: header + righe. */

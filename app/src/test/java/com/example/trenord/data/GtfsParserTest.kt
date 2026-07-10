@@ -16,6 +16,40 @@ class GtfsParserTest {
     }
 
     @Test
+    fun `sequenza linea fonde due segmenti parziali sovrapposti`() {
+        // Nessun trip percorre A..F: uno fa A-D, l'altro C-F (come la R23).
+        val seq = GtfsParser.buildLineSequence(
+            listOf(
+                listOf("A", "B", "C", "D"),
+                listOf("C", "D", "E", "F"),
+            )
+        )
+        assertEquals(listOf("A", "B", "C", "D", "E", "F"), seq)
+    }
+
+    @Test
+    fun `sequenza linea orienta i trip nel verso opposto`() {
+        val seq = GtfsParser.buildLineSequence(
+            listOf(
+                listOf("A", "B", "C", "D"),
+                listOf("F", "E", "D", "C"), // stesso segmento, direzione invertita
+            )
+        )
+        assertEquals(listOf("A", "B", "C", "D", "E", "F"), seq)
+    }
+
+    @Test
+    fun `espresso skip-stop non altera l'ordine ne perde fermate`() {
+        val seq = GtfsParser.buildLineSequence(
+            listOf(
+                listOf("A", "B", "C", "D", "E"),
+                listOf("A", "C", "E"), // espresso che salta B e D
+            )
+        )
+        assertEquals(listOf("A", "B", "C", "D", "E"), seq)
+    }
+
+    @Test
     fun `parse costruisce rete con edge e numeri treno`() {
         val zip = buildGtfsZip(
             routes = """
