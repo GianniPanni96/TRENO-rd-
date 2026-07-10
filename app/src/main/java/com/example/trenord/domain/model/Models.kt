@@ -126,3 +126,42 @@ data class LineHealth(
             LineHealth(lineId, 100, HealthBucket.UNKNOWN, Coverage.NO_DATA, emptyList(), 0, 0L)
     }
 }
+
+/**
+ * Stazione preferita all'interno di una linea tracciata: l'utente indica dove
+ * sale, in quale direzione (verso quale capolinea) e a che ora abitualmente,
+ * per seguire in tempo reale quel treno specifico.
+ */
+@Serializable
+data class FavoriteStation(
+    val lineId: String,
+    val stationId: String,
+    /** Capolinea che identifica la direzione (uno dei due estremi della linea). */
+    val directionTerminusId: String,
+    /** Orario di partenza preferito, formato "HH:mm". */
+    val preferredTime: String,
+) {
+    /** Identificatore stabile (usato come chiave in UI e persistenza). */
+    val id: String get() = "$lineId|$stationId|$directionTerminusId|$preferredTime"
+}
+
+/**
+ * Stato realtime del treno preferito, calcolato dal tabellone della stazione
+ * preferita + andamentoTreno. Effimero: non persistito.
+ */
+data class FavoriteStatus(
+    val favorite: FavoriteStation,
+    /** Es. "REG 24757 → Domodossola"; null se nessun treno individuato. */
+    val trainLabel: String? = null,
+    /** Orario programmato di partenza alla stazione preferita ("HH:mm"). */
+    val plannedDeparture: String? = null,
+    /** Orario previsto (programmato + ritardo). */
+    val predictedDeparture: String? = null,
+    val delayMin: Int = 0,
+    val cancelled: Boolean = false,
+    /** Dove si trova ora il treno, es. "Ora a Gallarate (rilevato 08:05)". */
+    val positionText: String? = null,
+    /** Riga di riepilogo/fallback sempre mostrabile. */
+    val message: String,
+    val hasTrain: Boolean = false,
+)

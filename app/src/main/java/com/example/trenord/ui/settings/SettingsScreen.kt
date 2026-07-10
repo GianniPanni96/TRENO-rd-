@@ -10,11 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -29,12 +29,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.trenord.AppContainer
 import com.example.trenord.data.prefs.Settings
-import com.example.trenord.domain.model.Severity
-import com.example.trenord.ui.common.severityLabel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 class SettingsViewModel(
     private val container: AppContainer,
@@ -51,8 +50,12 @@ class SettingsViewModel(
         }
     }
 
-    fun setMinSeverity(severity: Severity) {
-        viewModelScope.launch { container.settingsRepository.setMinSeverity(severity) }
+    fun setScoreThreshold(threshold: Int) {
+        viewModelScope.launch { container.settingsRepository.setScoreThreshold(threshold) }
+    }
+
+    fun setNotifyOnCancellation(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setNotifyOnCancellation(enabled) }
     }
 
     fun setPeakOnly(peakOnly: Boolean) {
@@ -82,7 +85,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Notifiche", fontWeight = FontWeight.SemiBold)
-                    Text("Avvisa quando una linea tracciata degrada (controllo ~15′ in background)",
+                    Text("Avvisi sulle linee tracciate (controllo ~15′ in background)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -91,20 +94,33 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
             }
 
             Spacer(Modifier.height(24.dp))
-            Text("Severità minima da notificare", fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            Row {
-                Severity.entries.forEach { sev ->
-                    FilterChip(
-                        selected = settings.minSeverity == sev,
-                        onClick = { viewModel.setMinSeverity(sev) },
-                        label = { Text(severityLabel(sev)) },
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
+            Text("Avvisami se la salute scende sotto: ${settings.scoreThreshold}/100",
+                fontWeight = FontWeight.SemiBold)
+            Text("Ricevi una sola notifica quando la linea entra in sofferenza, non a ogni singolo ritardo.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Slider(
+                value = settings.scoreThreshold.toFloat(),
+                onValueChange = { viewModel.setScoreThreshold(it.roundToInt()) },
+                valueRange = 30f..95f,
+                steps = 12, // passi da 5 tra 30 e 95
+                enabled = settings.notificationsEnabled,
+            )
+
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Notifica treni cancellati", fontWeight = FontWeight.SemiBold)
+                    Text("Avviso quando un treno della linea tracciata viene cancellato",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Switch(checked = settings.notifyOnCancellation,
+                    onCheckedChange = viewModel::setNotifyOnCancellation,
+                    enabled = settings.notificationsEnabled)
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Solo fascia pendolare", fontWeight = FontWeight.SemiBold)
@@ -112,7 +128,8 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = settings.peakHoursOnly, onCheckedChange = viewModel::setPeakOnly)
+                Switch(checked = settings.peakHoursOnly, onCheckedChange = viewModel::setPeakOnly,
+                    enabled = settings.notificationsEnabled)
             }
 
             Spacer(Modifier.height(32.dp))

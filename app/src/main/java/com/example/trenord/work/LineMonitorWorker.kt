@@ -37,7 +37,7 @@ class LineMonitorWorker(
             .getOrElse { return Result.retry() }
 
         container.gtfsRepository.graphOrNull?.let { graph ->
-            container.issueNotifier.notifyNewIssues(health, graph.network, settings)
+            container.issueNotifier.evaluate(health, graph.network, settings)
         }
         return Result.success()
     }

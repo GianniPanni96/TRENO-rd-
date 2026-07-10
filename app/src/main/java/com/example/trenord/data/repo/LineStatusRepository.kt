@@ -5,8 +5,11 @@ import com.example.trenord.data.realtime.AndamentoDto
 import com.example.trenord.data.realtime.BoardMapper
 import com.example.trenord.data.realtime.ViaggiaTrenoClient
 import com.example.trenord.domain.model.Coverage
+import com.example.trenord.domain.model.FavoriteStation
+import com.example.trenord.domain.model.FavoriteStatus
 import com.example.trenord.domain.model.Issue
 import com.example.trenord.domain.model.LineHealth
+import com.example.trenord.domain.model.RailNetwork
 import com.example.trenord.domain.model.StationCall
 import com.example.trenord.domain.scoring.HealthScorer
 import com.example.trenord.domain.scoring.IssueEngine
@@ -20,6 +23,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.math.abs
 
 /**
  * Orchestrazione: linee tracciate → stazioni campione → tabelloni →
@@ -105,6 +111,120 @@ class LineStatusRepository(
     suspend fun trainDetail(trainNumber: Int): AndamentoDto? {
         val (originCode, departureMs) = client.resolveTrain(trainNumber) ?: return null
         return client.trainDetail(originCode, trainNumber, departureMs)
+    }
+
+    /**
+     * Stato realtime del treno preferito: dal tabellone della stazione preferita
+     * seleziona il treno nella direzione scelta più vicino all'orario preferito,
+     * poi ne ricava posizione attuale e partenza prevista. Ritorna sempre un
+     * [FavoriteStatus] con un messaggio sensato anche in assenza di dati.
+     */
+    suspend fun favoriteStatus(fav: FavoriteStation): FavoriteStatus {
+        val graph = gtfsRepository.graphOrNull
+            ?: return FavoriteStatus(fav, message = "Anagrafica non ancora caricata.")
+        val network = graph.network
+        val termName = network.stationName(fav.directionTerminusId)
+
+        val board = client.departures(fav.stationId)
+        if (board.isEmpty()) {
+            return FavoriteStatus(fav, message = "Nessun dato in tempo reale per questa stazione al momento.")
+        }
+
+        val dirNames = directionNames(network, fav)
+        val candidates = board.filter {
+            it.numeroTreno != null && it.orarioPartenza != null && matchesDirection(it.destinazione, dirNames)
+        }
+        if (candidates.isEmpty()) {
+            return FavoriteStatus(fav, message = "Nessun treno verso $termName in circolazione ora.")
+        }
+
+        val target = parsePreferred(fav.preferredTime)
+        val chosen = if (target != null) {
+            candidates.minByOrNull { abs(minutesOfDay(it.orarioPartenza!!) - target) }!!
+        } else {
+            candidates.minByOrNull { it.orarioPartenza!! }!!
+        }
+
+        val schedMs = chosen.orarioPartenza!!
+        val delay = chosen.ritardo ?: 0
+        val cat = chosen.categoria?.trim().orEmpty()
+        val destName = chosen.destinazione ?: termName
+        val trainLabel = (if (cat.isNotEmpty()) "$cat " else "") + "${chosen.numeroTreno} → $destName"
+
+        if (chosen.provvedimento == 1) {
+            return FavoriteStatus(
+                fav, trainLabel = trainLabel, plannedDeparture = hhmm(schedMs), cancelled = true,
+                message = "Il treno delle ${hhmm(schedMs)} verso $termName è CANCELLATO.", hasTrain = true,
+            )
+        }
+
+        val predictedMs = schedMs + delay * 60_000L
+        val positionText = run {
+            val andamento = if (chosen.codOrigine != null && chosen.dataPartenzaTreno != null) {
+                client.trainDetail(chosen.codOrigine!!, chosen.numeroTreno!!, chosen.dataPartenzaTreno!!)
+            } else null
+            val last = andamento?.stazioneUltimoRilevamento
+            when {
+                chosen.nonPartito == true -> "Non ancora partito dal capolinea."
+                !last.isNullOrBlank() && last != "--" ->
+                    "Ora a $last" + (andamento.oraUltimoRilevamento?.let { " (rilevato ${hhmm(it)})" } ?: "")
+                else -> "Posizione in tempo reale non disponibile."
+            }
+        }
+        val summary = "Partenza prevista ${hhmm(predictedMs)} " + when {
+            delay > 0 -> "(+$delay′, prog. ${hhmm(schedMs)})"
+            delay < 0 -> "($delay′)"
+            else -> "(in orario)"
+        }
+        return FavoriteStatus(
+            fav, trainLabel = trainLabel, plannedDeparture = hhmm(schedMs), predictedDeparture = hhmm(predictedMs),
+            delayMin = delay, positionText = positionText, message = summary, hasTrain = true,
+        )
+    }
+
+    // --- Helper per i preferiti ---
+
+    private val favZone: ZoneId = ZoneId.of("Europe/Rome")
+
+    private fun hhmm(ms: Long): String =
+        Instant.ofEpochMilli(ms).atZone(favZone).let { String.format("%02d:%02d", it.hour, it.minute) }
+
+    private fun minutesOfDay(ms: Long): Int =
+        Instant.ofEpochMilli(ms).atZone(favZone).let { it.hour * 60 + it.minute }
+
+    private fun parsePreferred(t: String): Int? {
+        val m = Regex("^(\\d{1,2}):(\\d{2})$").find(t.trim()) ?: return null
+        val h = m.groupValues[1].toInt()
+        val mi = m.groupValues[2].toInt()
+        if (h > 23 || mi > 59) return null
+        return h * 60 + mi
+    }
+
+    private fun normalize(s: String?): String = (s ?: "")
+        .uppercase()
+        .replace(".", " ")
+        .replace(Regex("\\bP\\b"), "PORTA")
+        .replace(Regex("[^A-Z0-9]+"), " ")
+        .trim()
+
+    /** Nomi (normalizzati) delle stazioni valide come destinazione nella direzione scelta. */
+    private fun directionNames(network: RailNetwork, fav: FavoriteStation): Set<String> {
+        val seq = network.lines[fav.lineId]?.stationIds ?: return emptySet()
+        val si = seq.indexOf(fav.stationId)
+        val ti = seq.indexOf(fav.directionTerminusId)
+        val ids = when {
+            si < 0 || ti < 0 -> listOf(fav.directionTerminusId)
+            ti > si -> seq.subList(si + 1, ti + 1)
+            else -> seq.subList(ti, si)
+        }
+        return ids.mapNotNull { network.stations[it]?.name }
+            .map { normalize(it) }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    private fun matchesDirection(destination: String?, names: Set<String>): Boolean {
+        val d = normalize(destination)
+        if (d.isEmpty() || names.isEmpty()) return false
+        return names.any { it == d || d.startsWith(it) || it.startsWith(d) }
     }
 
     private fun loadPreviousIssues(): MutableMap<String, Map<String, Issue>> = runCatching {
