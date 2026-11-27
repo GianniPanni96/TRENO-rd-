@@ -60,6 +60,8 @@ import com.example.trenord.ui.common.bucketColor
 import com.example.trenord.ui.common.bucketLabel
 import com.example.trenord.ui.common.coverageLabel
 import com.example.trenord.ui.common.formatTime
+import com.example.trenord.ui.common.RealtimeWarning
+import com.example.trenord.ui.common.realtimeStatusMessage
 import com.example.trenord.ui.common.relationLabel
 import com.example.trenord.ui.common.severityLabel
 
@@ -97,6 +99,9 @@ fun DetailScreen(viewModel: DetailViewModel, onBack: () -> Unit) {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                realtimeStatusMessage(state.realtime)?.let { msg ->
+                    item { RealtimeWarning(msg, Modifier.fillMaxWidth()) }
+                }
                 item {
                     Card(Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

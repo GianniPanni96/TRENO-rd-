@@ -45,6 +45,8 @@ import com.example.trenord.ui.common.bucketColor
 import com.example.trenord.ui.common.bucketLabel
 import com.example.trenord.ui.common.coverageLabel
 import com.example.trenord.ui.common.formatTime
+import com.example.trenord.ui.common.RealtimeWarning
+import com.example.trenord.ui.common.realtimeStatusMessage
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,6 +97,11 @@ fun HomeScreen(
         ) {
             if (state.refreshing) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            if (state.gtfs is GtfsState.Ready) {
+                realtimeStatusMessage(state.realtime)?.let { msg ->
+                    RealtimeWarning(msg, Modifier.fillMaxWidth().padding(top = 12.dp))
+                }
             }
             when (val gtfs = state.gtfs) {
                 is GtfsState.NotImported, is GtfsState.Error -> ImportCard(

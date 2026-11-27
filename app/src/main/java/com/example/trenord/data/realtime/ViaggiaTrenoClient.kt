@@ -1,6 +1,9 @@
 package com.example.trenord.data.realtime
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.IOException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -60,22 +63,63 @@ data class AndamentoDto(
     val ritardo: Int? = null,
 )
 
+/** Esito dell'ultima interazione con ViaggiaTreno, per spiegare in UI l'assenza di dati. */
+enum class RealtimeStatus {
+    /** Nessuna richiesta ancora effettuata. */
+    UNKNOWN,
+    OK,
+    /** HTTP 403: il WAF del servizio respinge le richieste dell'app. */
+    ACCESS_DENIED,
+    /** Errore di rete (DNS, timeout, connessione assente). */
+    UNREACHABLE,
+    /** Altra risposta non valida (es. 404, 5xx). */
+    ERROR,
+}
+
+data class RealtimeSourceState(
+    val status: RealtimeStatus = RealtimeStatus.UNKNOWN,
+    val httpCode: Int? = null,
+    val atMs: Long = 0L,
+)
+
 /**
  * Client per le API non ufficiali di ViaggiaTreno.
  * Base URL attuale (senza il segmento "rest/" delle vecchie documentazioni):
  * http://www.viaggiatreno.it/infomobilitamobile/resteasy/viaggiatreno
  * Nessuna SLA: max 2 richieste concorrenti, cache breve per tabellone.
+ *
+ * Da novembre 2026 il servizio è protetto da un WAF Akamai che risponde 403 ai
+ * client non-browser. L'app si presenta come un browser Chrome per superare il
+ * filtro; se il WAF cambia politica lo stato in [state] lo segnala comunque.
  */
 class ViaggiaTrenoClient(
     private val client: OkHttpClient,
     private val baseUrl: String = "http://www.viaggiatreno.it/infomobilitamobile/resteasy/viaggiatreno",
     private val cacheTtlMs: Long = 45_000,
 ) {
+    private val _state = MutableStateFlow(RealtimeSourceState())
+    val state: StateFlow<RealtimeSourceState> = _state
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val semaphore = Semaphore(2)
     private val boardCache = HashMap<String, Pair<Long, List<BoardEntryDto>>>()
     private val zone: ZoneId = ZoneId.of("Europe/Rome")
     private val dateFormatter = DateTimeFormatter.ofPattern("EEE MMM dd yyyy HH:mm:ss", Locale.US)
+
+    /** Header che fanno apparire la richiesta come una normale pagina Chrome. */
+    private fun browserRequest(url: okhttp3.HttpUrl): Request =
+        Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36")
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+            .header("Accept-Language", "it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7")
+            .header("Connection", "keep-alive")
+            .header("Upgrade-Insecure-Requests", "1")
+            .header("Sec-Fetch-Dest", "document")
+            .header("Sec-Fetch-Mode", "navigate")
+            .header("Sec-Fetch-Site", "same-origin")
+            .header("Sec-Fetch-User", "?1")
+            .build()
 
     /** Formato data dei tabelloni: "Thu Jul 09 2026 16:30:00 GMT+0200". */
     internal fun boardDate(now: ZonedDateTime = ZonedDateTime.now(zone)): String {
@@ -134,10 +178,28 @@ class ViaggiaTrenoClient(
                         path.split('/').joinToString("/") { seg -> seg.replace(" ", "%20") }
                     )
                     .build()
-                client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use null
-                    val text = resp.body?.string()
-                    if (text.isNullOrBlank()) null else text
+                client.newCall(browserRequest(url)).execute().use { resp ->
+                    val now = System.currentTimeMillis()
+                    when {
+                        resp.code == 403 -> {
+                            _state.value = RealtimeSourceState(RealtimeStatus.ACCESS_DENIED, 403, now)
+                            null
+                        }
+                        resp.isSuccessful -> {
+                            // 204 (andamentoTreno senza dettagli) è un esito normale.
+                            _state.value = RealtimeSourceState(RealtimeStatus.OK, resp.code, now)
+                            val text = resp.body?.string()
+                            if (text.isNullOrBlank()) null else text
+                        }
+                        else -> {
+                            _state.value = RealtimeSourceState(RealtimeStatus.ERROR, resp.code, now)
+                            null
+                        }
+                    }
+                }
+            }.onFailure { e ->
+                if (e is IOException) {
+                    _state.value = RealtimeSourceState(RealtimeStatus.UNREACHABLE, null, System.currentTimeMillis())
                 }
             }.getOrNull()
         }

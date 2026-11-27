@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.trenord.AppContainer
 import com.example.trenord.data.gtfs.GtfsState
+import com.example.trenord.data.realtime.RealtimeSourceState
 import com.example.trenord.domain.model.Line
 import com.example.trenord.domain.model.LineHealth
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,6 +19,7 @@ data class HomeUiState(
     val gtfs: GtfsState = GtfsState.NotImported,
     val trackedLines: List<TrackedLineUi> = emptyList(),
     val refreshing: Boolean = false,
+    val realtime: RealtimeSourceState = RealtimeSourceState(),
 )
 
 class HomeViewModel(private val container: AppContainer) : ViewModel() {
@@ -27,7 +29,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         container.settingsRepository.settings,
         container.lineStatusRepository.health,
         container.lineStatusRepository.refreshing,
-    ) { gtfs, settings, health, refreshing ->
+        container.viaggiaTrenoClient.state,
+    ) { gtfs, settings, health, refreshing, realtime ->
         val lines = (gtfs as? GtfsState.Ready)?.network?.lines.orEmpty()
         HomeUiState(
             gtfs = gtfs,
@@ -35,6 +38,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 lines[id]?.let { TrackedLineUi(it, health[id]) }
             }.sortedBy { it.line.shortName },
             refreshing = refreshing,
+            realtime = realtime,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 

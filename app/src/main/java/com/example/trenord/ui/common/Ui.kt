@@ -2,6 +2,7 @@ package com.example.trenord.ui.common
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +70,33 @@ fun coverageLabel(coverage: Coverage): String? = when (coverage) {
     Coverage.FULL -> null
     Coverage.PARTIAL -> "Copertura realtime parziale"
     Coverage.NO_DATA -> "Nessun dato realtime (tratta non coperta o rete FERROVIENORD)"
+}
+
+/** Spiegazione per l'utente quando la sorgente realtime non fornisce dati; null se tutto ok. */
+fun realtimeStatusMessage(state: com.example.trenord.data.realtime.RealtimeSourceState): String? =
+    when (state.status) {
+        com.example.trenord.data.realtime.RealtimeStatus.ACCESS_DENIED ->
+            "ViaggiaTreno sta rifiutando le richieste dell'app (HTTP 403, protezione anti-bot del servizio): " +
+                "ritardi e cancellazioni in tempo reale non sono disponibili. Linee, fermate e preferiti restano consultabili."
+        com.example.trenord.data.realtime.RealtimeStatus.UNREACHABLE ->
+            "ViaggiaTreno non è raggiungibile: verifica la connessione. I dati in tempo reale non sono aggiornati."
+        com.example.trenord.data.realtime.RealtimeStatus.ERROR ->
+            "ViaggiaTreno ha risposto con un errore (HTTP ${state.httpCode}): dati in tempo reale non disponibili."
+        else -> null
+    }
+
+@Composable
+fun RealtimeWarning(message: String, modifier: Modifier = Modifier) {
+    androidx.compose.material3.Card(
+        modifier = modifier,
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ),
+    ) {
+        Text(message, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(12.dp))
+    }
 }
 
 fun formatTime(ms: Long): String =

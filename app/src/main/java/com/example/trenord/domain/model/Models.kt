@@ -11,7 +11,7 @@ data class Station(
     val lon: Double = 0.0,
 )
 
-/** Linea ferroviaria (route GTFS, solo route_type = 2). */
+/** Linea ferroviaria (route GTFS: ferro e linee marcate bus nel feed ma con trip ferroviario). */
 @Serializable
 data class Line(
     val id: String,
@@ -55,7 +55,7 @@ data class RailNetwork(
 
     companion object {
         /** Incrementare quando cambia la logica di parsing (es. ricostruzione sequenza linee). */
-        const val CURRENT_SCHEMA = 2
+        const val CURRENT_SCHEMA = 3
     }
 }
 

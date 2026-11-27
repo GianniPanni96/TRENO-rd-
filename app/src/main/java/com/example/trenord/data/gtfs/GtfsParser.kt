@@ -14,7 +14,10 @@ import java.util.zip.ZipInputStream
  *  - stop_id = codice ViaggiaTreno (es. S01037 = Rho) → nessuna tabella di mapping;
  *  - trip_short_name = "<route> - <numeroTreno>" (es. "RE_2 - 2273") per i treni,
  *    alfanumerico (es. "1001A") per i bus sostitutivi;
- *  - route_type = 2 per il ferro, 3 per i bus (esclusi);
+ *  - route_type = 2 per il ferro, 3 per bus e sostitutivi; alcune linee ferroviarie
+ *    reali (es. R23, RE_4) sono erroneamente marcate route_type = 3 nel feed: vanno
+ *    incluse se hanno trip in formato "<route> - <numeroTreno>" (i bus TN_Bus hanno
+ *    trip_short_name senza " - ");
  *  - calendar_dates.txt (13 MB) non serve al matching → viene saltato.
  */
 object GtfsParser {
@@ -56,7 +59,17 @@ object GtfsParser {
         fun col(h: Map<String, Int>, row: List<String>, name: String): String =
             h[name]?.let { row.getOrNull(it) }?.trim().orEmpty()
 
-        val railRoutes = routes.filter { col(routesHeader, it, "route_type") == "2" }
+        // route_type è poco affidabile: il feed marca alcune linee ferroviarie reali
+        // come bus (route_type = 3). Una route è ferroviaria se è route_type = 2
+        // oppure se ha almeno un trip in formato "<route> - <numeroTreno>".
+        val trainTripRoutes = trips
+            .filter { col(tripsHeader, it, "trip_short_name").contains(" - ") }
+            .map { col(tripsHeader, it, "route_id") }
+            .toSet()
+        val railRoutes = routes.filter {
+            col(routesHeader, it, "route_type") == "2" ||
+            col(routesHeader, it, "route_id") in trainTripRoutes
+        }
         val routeIds = railRoutes.map { col(routesHeader, it, "route_id") }.toSet()
 
         val lineEdges = HashMap<String, MutableSet<Edge>>()

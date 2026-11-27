@@ -3,6 +3,7 @@ package com.example.trenord.data.repo
 import com.example.trenord.data.gtfs.GtfsRepository
 import com.example.trenord.data.realtime.AndamentoDto
 import com.example.trenord.data.realtime.BoardMapper
+import com.example.trenord.data.realtime.RealtimeStatus
 import com.example.trenord.data.realtime.ViaggiaTrenoClient
 import com.example.trenord.domain.model.Coverage
 import com.example.trenord.domain.model.FavoriteStation
@@ -127,7 +128,13 @@ class LineStatusRepository(
 
         val board = client.departures(fav.stationId)
         if (board.isEmpty()) {
-            return FavoriteStatus(fav, message = "Nessun dato in tempo reale per questa stazione al momento.")
+            val msg = when (client.state.value.status) {
+                RealtimeStatus.ACCESS_DENIED ->
+                    "Tempo reale non disponibile: ViaggiaTreno sta rifiutando le richieste dell'app (HTTP 403)."
+                RealtimeStatus.UNREACHABLE -> "Tempo reale non disponibile: ViaggiaTreno non raggiungibile."
+                else -> "Nessun dato in tempo reale per questa stazione al momento."
+            }
+            return FavoriteStatus(fav, message = msg)
         }
 
         val dirNames = directionNames(network, fav)

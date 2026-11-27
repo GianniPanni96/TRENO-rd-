@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.trenord.AppContainer
 import com.example.trenord.data.gtfs.GtfsState
 import com.example.trenord.data.realtime.AndamentoDto
+import com.example.trenord.data.realtime.RealtimeSourceState
 import com.example.trenord.domain.graph.RelatedLine
 import com.example.trenord.domain.model.FavoriteStation
 import com.example.trenord.domain.model.FavoriteStatus
@@ -36,6 +37,7 @@ data class DetailUiState(
     val orderedStations: List<StationRef> = emptyList(),
     /** I due capolinea, per scegliere la direzione. */
     val termini: List<StationRef> = emptyList(),
+    val realtime: RealtimeSourceState = RealtimeSourceState(),
 )
 
 /** Stato del drill-down su un treno (dialog). */
@@ -63,7 +65,8 @@ class DetailViewModel(
         container.lineStatusRepository.health,
         container.lineStatusRepository.refreshing,
         container.settingsRepository.settings,
-    ) { gtfs, health, refreshing, settings ->
+        container.viaggiaTrenoClient.state,
+    ) { gtfs, health, refreshing, settings, realtime ->
         val ready = gtfs as? GtfsState.Ready
         val network = ready?.network
         val line = network?.lines?.get(lineId)
@@ -86,6 +89,7 @@ class DetailViewModel(
             favorites = settings.favorites.filter { it.lineId == lineId },
             orderedStations = ordered,
             termini = listOfNotNull(ordered.firstOrNull(), ordered.lastOrNull()).distinctBy { it.id },
+            realtime = realtime,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailUiState())
 
